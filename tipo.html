@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
+  <link rel="stylesheet" href="./estilo.css?v=2">
+  <script src="https://p.trellocdn.com/power-up.min.js"></script>
+</head>
+<body>
+<div class="pagina compacta" id="conteudo">
+  <div id="atual" class="mudo"></div>
+  <div class="tipos tipos-popup" id="tipos"></div>
+  <div id="mensagens"></div>
+  <div class="rodape"><a href="#" id="gerenciar">Criar ou editar tipos de trabalho</a></div>
+</div>
+<script src="./config.js?v=2"></script>
+<script src="./regras.js?v=2"></script>
+<script src="./api.js?v=2"></script>
+<script src="./iframe.js?v=2"></script>
+<script>
+(function () {
+  'use strict';
+  var ACED = window.ACED, t = window.t, ui = ACED.ui;
+  var $ = function (id) { return document.getElementById(id); };
+  var ocupado = false;
+
+  function ajustar() { try { t.sizeTo('#conteudo'); } catch (e) { /* ignora */ } }
+
+  Promise.all([t.card('id', 'name', 'cover', 'labels'), t.get('board', 'shared')]).then(function (r) {
+    var card = r[0], cfgQuadro = r[1] || {};
+    var lista = ACED.listaTipos(cfgQuadro.tipos);
+    var cfg = { capa: cfgQuadro.capa === 'inteira' ? 'inteira' : 'faixa', tipos: lista };
+    var info = ACED.lerTitulo(card.name, ACED.mapaTipos(lista));
+
+    $('atual').innerHTML = info.tipo
+      ? 'Agora: <b>' + ui.esc(info.tipo + ' · ' + ACED.mapaTipos(lista)[info.tipo].nome) + '</b>. Escolha outro para trocar.'
+      : (info.temCodigo ? 'Código antigo <b>' + ui.esc(info.codigoOriginal) + '</b>. Escolha o tipo de trabalho:' : 'Escolha o tipo de trabalho:');
+
+    lista.filter(function (tp) { return !tp.arquivado; }).forEach(function (tp) {
+      var d = document.createElement('button');
+      d.type = 'button';
+      d.className = 'tipo c-' + tp.cor + (tp.cod === info.tipo ? ' sel' : '');
+      d.title = tp.nome;
+      d.innerHTML = ui.esc(tp.cod) + '<small>' + ui.esc(tp.curto || tp.nome) + '</small>';
+      d.addEventListener('click', function () { escolher(card, tp, cfg); });
+      $('tipos').appendChild(d);
+    });
+    ajustar();
+  });
+
+  function escolher(card, tp, cfg) {
+    if (ocupado) return;
+    ocupado = true;
+    $('mensagens').innerHTML = '<div class="aviso">Aplicando ' + ui.esc(tp.cod + ' · ' + tp.nome) + '…</div>';
+    ajustar();
+    ACED.api.autorizado(t).then(function (ok) {
+      if (!ok) { ocupado = false; return ui.exigirAutorizacao($('mensagens')).then(ajustar); }
+      return ACED.api.aplicarTipo(t, card, tp.cod, cfg).then(function () { t.closePopup(); });
+    }).catch(function (e) {
+      ocupado = false;
+      $('mensagens').innerHTML = '<div class="aviso erro">Não deu certo: ' + ui.esc(e && e.message ? e.message : e) + '</div>';
+      ajustar();
+    });
+  }
+
+  $('gerenciar').addEventListener('click', function (e) {
+    e.preventDefault();
+    t.modal({ title: 'Tipos de trabalho', url: './tipos.html?v=2', height: 600, fullscreen: false });
+  });
+})();
+</script>
+</body>
+</html>

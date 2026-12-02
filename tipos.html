@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Tipos de trabalho</title>
+  <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
+  <link rel="stylesheet" href="./estilo.css?v=2">
+  <script src="https://p.trellocdn.com/power-up.min.js"></script>
+</head>
+<body>
+<div class="pagina">
+  <p class="mudo" style="margin-top:0">O código vai no início do título do card, por exemplo <b>(ED)</b>. A cor é a da capa. Um tipo <b>arquivado</b> some da lista de escolha, mas os cards antigos com ele continuam contando no Resumo do mês.</p>
+
+  <table class="tabela-tipos">
+    <thead><tr><th>Código</th><th>Nome</th><th>Nome curto (selo)</th><th>Cor</th><th></th></tr></thead>
+    <tbody id="linhas"></tbody>
+  </table>
+
+  <h2 style="margin-top:18px">Novo tipo</h2>
+  <div class="linha novo-tipo">
+    <div class="estreito"><label for="n-cod">Código</label><input id="n-cod" maxlength="3" placeholder="VD"></div>
+    <div><label for="n-nome">Nome</label><input id="n-nome" placeholder="Ex.: Vídeo institucional"></div>
+    <div><label for="n-curto">Nome curto</label><input id="n-curto" placeholder="Ex.: Institucional"></div>
+    <div class="estreito"><label for="n-cor">Cor</label><select id="n-cor"></select></div>
+    <div class="estreito" style="align-self:flex-end"><button id="adicionar">Adicionar</button></div>
+  </div>
+
+  <div id="mensagens"></div>
+  <div class="acoes">
+    <span class="mudo" id="pendente"></span>
+    <button id="fechar">Fechar</button>
+    <button class="mod-primary" id="salvar">Salvar alterações</button>
+  </div>
+</div>
+<script src="./config.js?v=2"></script>
+<script src="./regras.js?v=2"></script>
+<script src="./api.js?v=2"></script>
+<script src="./iframe.js?v=2"></script>
+<script>
+(function () {
+  'use strict';
+  var ACED = window.ACED, t = window.t, ui = ACED.ui, esc = ui.esc;
+  var $ = function (id) { return document.getElementById(id); };
+  var tipos = [];
+  var alterado = false;
+
+  function opcoesCor(sel) {
+    return ACED.CORES.map(function (c) {
+      return '<option value="' + c.id + '"' + (c.id === sel ? ' selected' : '') + '>' + esc(c.nome) + '</option>';
+    }).join('');
+  }
+  $('n-cor').innerHTML = opcoesCor('purple');
+
+  function msg(cls, texto) { $('mensagens').innerHTML = texto ? '<div class="aviso ' + cls + '">' + esc(texto) + '</div>' : ''; }
+  function marcar() { alterado = true; $('pendente').textContent = 'Há alterações não salvas'; }
+
+  function desenhar() {
+    var h = '';
+    tipos.forEach(function (tp, i) {
+      h += '<tr class="' + (tp.arquivado ? 'arquivado' : '') + '" data-i="' + i + '">' +
+        '<td><span class="chip-cod c-' + esc(tp.cor) + '">' + esc(tp.cod) + '</span></td>' +
+        '<td><input data-campo="nome" value="' + esc(tp.nome) + '"></td>' +
+        '<td><input data-campo="curto" value="' + esc(tp.curto || '') + '"></td>' +
+        '<td><select data-campo="cor">' + opcoesCor(tp.cor) + '</select></td>' +
+        '<td class="botoes-linha">' +
+          '<button data-acao="subir" title="Subir na lista"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button data-acao="descer" title="Descer na lista"' + (i === tipos.length - 1 ? ' disabled' : '') + '>↓</button>' +
+          '<button data-acao="arquivar">' + (tp.arquivado ? 'Reativar' : 'Arquivar') + '</button>' +
+        '</td></tr>';
+    });
+    $('linhas').innerHTML = h;
+  }
+
+  $('linhas').addEventListener('input', function (e) {
+    var tr = e.target.closest('tr'); if (!tr) return;
+    var tp = tipos[+tr.dataset.i], campo = e.target.dataset.campo;
+    if (!campo) return;
+    tp[campo] = e.target.value;
+    if (campo === 'cor') tr.querySelector('.chip-cod').className = 'chip-cod c-' + e.target.value;
+    marcar();
+  });
+  $('linhas').addEventListener('change', function (e) {
+    if (e.target.dataset.campo === 'cor') { tipos[+e.target.closest('tr').dataset.i].cor = e.target.value; desenhar(); marcar(); }
+  });
+  $('linhas').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var i = +b.closest('tr').dataset.i, acao = b.dataset.acao;
+    if (acao === 'subir' && i > 0) tipos.splice(i - 1, 0, tipos.splice(i, 1)[0]);
+    if (acao === 'descer' && i < tipos.length - 1) tipos.splice(i + 1, 0, tipos.splice(i, 1)[0]);
+    if (acao === 'arquivar') {
+      var tp = tipos[i];
+      if (!tp.arquivado && tipos.filter(function (x) { return !x.arquivado; }).length === 1) return msg('erro', 'Precisa ficar pelo menos um tipo ativo.');
+      tp.arquivado = !tp.arquivado;
+      if (!tp.arquivado) delete tp.arquivado;
+    }
+    msg('', '');
+    desenhar(); marcar();
+  });
+
+  $('adicionar').addEventListener('click', function () {
+    var cod = $('n-cod').value.trim().toUpperCase();
+    var nome = $('n-nome').value.trim();
+    var curto = $('n-curto').value.trim();
+    var cor = $('n-cor').value;
+    if (!/^[A-Z]{2,3}$/.test(cod)) return msg('erro', 'O código precisa ter 2 ou 3 letras, sem acento (ex.: VD).');
+    if (tipos.some(function (x) { return x.cod === cod; })) return msg('erro', 'Já existe um tipo com o código ' + cod + '. Se ele estiver arquivado, é só reativar.');
+    if (!nome) return msg('erro', 'Escreva o nome do tipo.');
+    tipos.push({ cod: cod, nome: nome, curto: curto || nome, cor: cor });
+    $('n-cod').value = ''; $('n-nome').value = ''; $('n-curto').value = '';
+    var repetida = tipos.filter(function (x) { return x.cor === cor && !x.arquivado; }).length > 1;
+    var antigo = ACED.ANTIGOS[cod] ? ' Atenção: ' + cod + ' era um código da legenda antiga; cards antigos com ele passam a contar como este tipo.' : '';
+    msg('ok', 'Tipo ' + cod + ' adicionado. Clique em "Salvar alterações" para valer no quadro.' + (repetida ? ' A cor ' + ACED.CORES.find(function (c) { return c.id === cor; }).nome + ' já é usada por outro tipo; o selo com o código mostra a diferença.' : '') + antigo);
+    desenhar(); marcar();
+  });
+
+  $('salvar').addEventListener('click', function () {
+    var limpos = tipos.map(function (tp) {
+      var o = { cod: tp.cod, nome: String(tp.nome || '').trim() || tp.cod, curto: String(tp.curto || '').trim() || String(tp.nome || '').trim() || tp.cod, cor: tp.cor };
+      if (tp.arquivado) o.arquivado = true;
+      return o;
+    });
+    if (JSON.stringify(limpos).length > 3000) return msg('erro', 'São tipos demais para guardar no quadro. Arquive ou encurte alguns nomes.');
+    $('salvar').disabled = true;
+    ACED.api.salvarTipos(t, limpos).then(function () {
+      tipos = limpos; alterado = false; $('pendente').textContent = '';
+      msg('ok', 'Salvo. Os cards do quadro se ajustam sozinhos às novas cores em alguns segundos.');
+      desenhar();
+    }).catch(function (e) { msg('erro', 'Não consegui salvar: ' + (e && e.message ? e.message : e)); })
+      .then(function () { $('salvar').disabled = false; });
+  });
+
+  var avisouFechar = false;
+  $('fechar').addEventListener('click', function () {
+    if (alterado && !avisouFechar) {
+      avisouFechar = true;
+      return msg('erro', 'Há alterações não salvas. Clique em "Salvar alterações", ou em "Fechar" de novo para descartar.');
+    }
+    t.closeModal();
+  });
+
+  ACED.api.carregarTipos(t).then(function (lista) { tipos = lista.map(function (x) { return Object.assign({}, x); }); desenhar(); });
+})();
+</script>
+</body>
+</html>

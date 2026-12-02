@@ -34,3 +34,14 @@ h2 { font-size: 16px; margin: 0 0 6px; }
 .total span { color: var(--muted); font-size: 12px; }
 textarea#texto { min-height: 220px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
 ul.semcodigo { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+.compacta { padding: 8px 10px 10px; }
+.tipos-popup { grid-template-columns: repeat(2, 1fr); margin-top: 6px; }
+button.tipo { font: inherit; font-weight: 700; margin: 0; width: 100%; }
+.rodape { margin-top: 10px; font-size: 12px; text-align: center; }
+.tabela-tipos input, .tabela-tipos select { margin: 0; }
+.tabela-tipos td { vertical-align: middle; padding: 4px 6px; }
+.tabela-tipos tr.arquivado td:not(.botoes-linha) { opacity: .45; }
+.chip-cod { display: inline-block; min-width: 42px; text-align: center; font-weight: 700; border-radius: 4px; padding: 4px 6px; color: #172b4d; }
+.botoes-linha { white-space: nowrap; }
+.botoes-linha button { margin: 0 2px 0 0; padding: 4px 8px; }
+.novo-tipo input, .novo-tipo select, .novo-tipo button { margin: 0; }

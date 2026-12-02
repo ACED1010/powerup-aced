@@ -108,16 +108,30 @@
     });
   }
 
+  // ---------- Tipos de trabalho (guardados no quadro) ----------
+  function carregarTipos(t) {
+    return Promise.resolve(t.get('board', 'shared', 'tipos'))
+      .catch(function () { return null; })
+      .then(function (lista) { return ACED.listaTipos(lista); });
+  }
+
+  function salvarTipos(t, lista) {
+    return Promise.resolve(t.set('board', 'shared', 'tipos', lista));
+  }
+
   // ---------- Aplicar o padrão a um card ----------
   // card: { id, name, cover, labels } (vale tanto o formato do t.card quanto o da API)
+  // cfg: { capa: 'faixa'|'inteira', tipos: [lista de tipos], soEtiquetas: true para não mexer na capa }
   function corrigirCard(t, card, cfg) {
     cfg = cfg || {};
-    var info = ACED.lerTitulo(card.name);
+    var tipos = ACED.mapaTipos(cfg.tipos);
+    var info = ACED.lerTitulo(card.name, tipos);
     var tarefas = [];
     var mudancas = 0;
-    var tipo = info.tipo && ACED.TIPOS[info.tipo];
+    var tipo = info.tipo && tipos[info.tipo];
+    if (!card.labels) card.labels = [];
 
-    if (tipo) {
+    if (tipo && !cfg.soEtiquetas) {
       var tamanho = cfg.capa === 'inteira' ? 'full' : 'normal';
       var capa = card.cover || {};
       var temImagem = capa.idAttachment || capa.idUploadedBackground || capa.idPlugin;
@@ -129,12 +143,11 @@
       }
     }
 
-    var idsEtiquetas = (card.labels || []).map(function (l) { return l.id; });
     info.eventos.forEach(function (idEvento) {
       tarefas.push(function () {
         return garantirEtiqueta(t, idEvento).then(function (et) {
-          if (idsEtiquetas.indexOf(et.id) !== -1) return null;
-          idsEtiquetas.push(et.id);
+          if (card.labels.some(function (l) { return l.id === et.id; })) return null;
+          card.labels.push({ id: et.id, name: et.name, color: et.color });
           mudancas++;
           return naFila(function () { return rest(t, 'POST', '/cards/' + card.id + '/idLabels', { value: et.id }); });
         });
@@ -143,6 +156,22 @@
 
     return tarefas.reduce(function (p, fn) { return p.then(fn); }, Promise.resolve())
       .then(function () { return mudancas; });
+  }
+
+  // Escolher/trocar o tipo de um card: troca o código no título, pinta a capa e põe as etiquetas.
+  // Antes de trocar, guarda as etiquetas de evento que o título atual indica (ex.: código antigo NP).
+  function aplicarTipo(t, card, cod, cfg) {
+    var novoNome = ACED.trocarCodigo(card.name, cod);
+    return corrigirCard(t, card, Object.assign({}, cfg, { soEtiquetas: true }))
+      .then(function () {
+        if (novoNome === card.name) return null;
+        return naFila(function () { return rest(t, 'PUT', '/cards/' + card.id, { name: novoNome }); });
+      })
+      .then(function () {
+        card.name = novoNome;
+        return corrigirCard(t, card, cfg);
+      })
+      .then(function () { return novoNome; });
   }
 
   // ---------- Horas (guardadas no próprio card, como dado do Power-Up) ----------
@@ -160,7 +189,8 @@
   ACED.api = {
     rest: rest, naFila: naFila, autorizado: autorizado, chave: chave,
     etiquetasDosEventos: etiquetasDosEventos, garantirEtiqueta: garantirEtiqueta,
-    prepararEtiquetas: prepararEtiquetas, corrigirCard: corrigirCard,
+    prepararEtiquetas: prepararEtiquetas, corrigirCard: corrigirCard, aplicarTipo: aplicarTipo,
+    carregarTipos: carregarTipos, salvarTipos: salvarTipos,
     horasDosDadosDoPlugin: horasDosDadosDoPlugin, idQuadro: idQuadro
   };
 })(window);

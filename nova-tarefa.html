@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <title>Nova tarefa</title>
   <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
-  <link rel="stylesheet" href="./estilo.css">
+  <link rel="stylesheet" href="./estilo.css?v=2">
   <script src="https://p.trellocdn.com/power-up.min.js"></script>
 </head>
 <body>
@@ -70,10 +70,10 @@
   </form>
 </div>
 
-<script src="./config.js"></script>
-<script src="./regras.js"></script>
-<script src="./api.js"></script>
-<script src="./iframe.js"></script>
+<script src="./config.js?v=2"></script>
+<script src="./regras.js?v=2"></script>
+<script src="./api.js?v=2"></script>
+<script src="./iframe.js?v=2"></script>
 <script>
 (function () {
   'use strict';
@@ -81,20 +81,25 @@
   var $ = function (id) { return document.getElementById(id); };
   var tipoEscolhido = null;
 
-  // Botões de tipo, com a cor da capa
-  Object.keys(ACED.TIPOS).forEach(function (cod) {
-    var tp = ACED.TIPOS[cod];
-    var d = document.createElement('div');
-    d.className = 'tipo c-' + tp.cor;
-    d.dataset.cod = cod;
-    d.title = tp.nome;
-    d.innerHTML = ui.esc(cod) + '<small>' + ui.esc(tp.curto) + '</small>';
-    d.addEventListener('click', function () {
-      tipoEscolhido = cod;
-      document.querySelectorAll('.tipo').forEach(function (x) { x.classList.toggle('sel', x === d); });
-      atualizarPrevia();
+  var listaTipos = ACED.listaTipos(null);
+
+  // Botões de tipo (os cadastrados no quadro), com a cor da capa
+  ACED.api.carregarTipos(t).then(function (lista) {
+    listaTipos = lista;
+    lista.filter(function (tp) { return !tp.arquivado; }).forEach(function (tp) {
+      var cod = tp.cod;
+      var d = document.createElement('div');
+      d.className = 'tipo c-' + tp.cor;
+      d.dataset.cod = cod;
+      d.title = tp.nome;
+      d.innerHTML = ui.esc(cod) + '<small>' + ui.esc(tp.curto || tp.nome) + '</small>';
+      d.addEventListener('click', function () {
+        tipoEscolhido = cod;
+        document.querySelectorAll('.tipo').forEach(function (x) { x.classList.toggle('sel', x === d); });
+        atualizarPrevia();
+      });
+      $('tipos').appendChild(d);
     });
-    $('tipos').appendChild(d);
   });
 
   ACED.EVENTOS.forEach(function (ev) {
@@ -104,7 +109,9 @@
   });
 
   Promise.resolve(t.lists('id', 'name')).then(function (listas) {
-    var padrao = listas.find(function (l) { return ACED.normalizar(l.name) === 'PARA A SEMANA'; }) || listas[0];
+    var pedida = t.arg('lista');
+    var padrao = listas.find(function (l) { return l.id === pedida; }) ||
+      listas.find(function (l) { return ACED.normalizar(l.name) === 'PARA A SEMANA'; }) || listas[0];
     listas.forEach(function (l) {
       var o = document.createElement('option');
       o.value = l.id; o.textContent = l.name;
@@ -165,7 +172,7 @@
       }).then(function (card) {
         // Capa e etiquetas citadas no título (mesma regra do automático)
         return Promise.resolve(t.get('board', 'shared', 'capa')).catch(function () { return null; }).then(function (capa) {
-          return ACED.api.corrigirCard(t, card, { capa: capa === 'inteira' ? 'inteira' : 'faixa' });
+          return ACED.api.corrigirCard(t, card, { capa: capa === 'inteira' ? 'inteira' : 'faixa', tipos: listaTipos });
         }).then(function () {
           if (horas != null) return t.set(card.id, 'shared', 'horas', horas);
         }).then(function () { return card; });

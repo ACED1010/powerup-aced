@@ -7,18 +7,43 @@
   'use strict';
 
   // Cores de capa aceitas pelo Trello: green, yellow, orange, red, purple, blue, sky, lime, pink, black
-  var TIPOS = {
-    DG: { nome: 'Design gráfico', curto: 'Design', cor: 'purple' },
-    CA: { nome: 'Captação', curto: 'Captação', cor: 'red' },
-    ED: { nome: 'Edição de vídeo', curto: 'Edição', cor: 'orange' },
-    FT: { nome: 'Fotografia', curto: 'Fotos', cor: 'pink' },
-    EM: { nome: 'E-mail marketing', curto: 'E-mail', cor: 'blue' },
-    SA: { nome: 'Site da ACED', curto: 'Site', cor: 'sky' },
-    RS: { nome: 'Redes sociais', curto: 'Redes', cor: 'lime' },
-    AP: { nome: 'Apoio a eventos', curto: 'Apoio', cor: 'yellow' },
-    CR: { nome: 'Criação de programas/apps', curto: 'Apps', cor: 'black' },
-    AD: { nome: 'Administrativo', curto: 'Admin', cor: 'green' }
-  };
+  // Estes são os tipos PADRÃO. Os tipos que valem de verdade ficam guardados no quadro
+  // (botão "Tipos de trabalho") e podem ser criados, editados e arquivados por lá.
+  var TIPOS_PADRAO = [
+    { cod: 'DG', nome: 'Design gráfico', curto: 'Design', cor: 'purple' },
+    { cod: 'CA', nome: 'Captação', curto: 'Captação', cor: 'red' },
+    { cod: 'ED', nome: 'Edição de vídeo', curto: 'Edição', cor: 'orange' },
+    { cod: 'FT', nome: 'Fotografia', curto: 'Fotos', cor: 'pink' },
+    { cod: 'EM', nome: 'E-mail marketing', curto: 'E-mail', cor: 'blue' },
+    { cod: 'SA', nome: 'Site da ACED', curto: 'Site', cor: 'sky' },
+    { cod: 'RS', nome: 'Redes sociais', curto: 'Redes', cor: 'lime' },
+    { cod: 'AP', nome: 'Apoio a eventos', curto: 'Apoio', cor: 'yellow' },
+    { cod: 'CR', nome: 'Criação de programas/apps', curto: 'Apps', cor: 'black' },
+    { cod: 'AD', nome: 'Administrativo', curto: 'Admin', cor: 'green' }
+  ];
+
+  var CORES = [
+    { id: 'purple', nome: 'Roxo', css: '#9f8fef' }, { id: 'red', nome: 'Vermelho', css: '#f87168' },
+    { id: 'orange', nome: 'Laranja', css: '#fea362' }, { id: 'pink', nome: 'Rosa', css: '#e774bb' },
+    { id: 'blue', nome: 'Azul', css: '#579dff' }, { id: 'sky', nome: 'Céu', css: '#6cc3e0' },
+    { id: 'lime', nome: 'Lima', css: '#94c748' }, { id: 'yellow', nome: 'Amarelo', css: '#f5cd47' },
+    { id: 'black', nome: 'Grafite', css: '#8590a2' }, { id: 'green', nome: 'Verde', css: '#4bce97' }
+  ];
+
+  // Lista de tipos guardada no quadro → lista válida (ou a padrão)
+  function listaTipos(lista) {
+    if (!Array.isArray(lista) || !lista.length) return TIPOS_PADRAO.map(function (t) { return Object.assign({}, t); });
+    return lista.filter(function (t) { return t && t.cod && t.nome; });
+  }
+
+  // Lista → mapa { DG: {...}, CA: {...} } (inclui arquivados, para os cards antigos continuarem contando)
+  function mapaTipos(lista) {
+    var m = {};
+    listaTipos(lista).forEach(function (t) { m[t.cod] = t; });
+    return m;
+  }
+
+  var TIPOS = mapaTipos(TIPOS_PADRAO);
 
   // Eventos/projetos = etiquetas. "termos" são palavras que, se aparecerem no título, ligam o card ao evento.
   var EVENTOS = [
@@ -80,7 +105,8 @@
    *   (DG) CERTIFICADOS DO CONCURSO [12 PEÇAS] — CONCRETARE
    * e devolve: código, tipo, eventos citados, quantidade e cliente.
    */
-  function lerTitulo(titulo) {
+  function lerTitulo(titulo, tipos) {
+    tipos = tipos || TIPOS;
     var nome = String(titulo || '');
     var info = { codigo: null, codigoOriginal: null, tipo: null, antigo: false, eventos: [], qtd: null, cliente: null, temCodigo: false };
 
@@ -89,12 +115,12 @@
       var cod = m[1].toUpperCase();
       info.temCodigo = true;
       info.codigoOriginal = cod;
-      if (TIPOS[cod]) {
+      if (tipos[cod]) {
         info.codigo = cod;
         info.tipo = cod;
       } else if (ANTIGOS[cod]) {
         info.antigo = true;
-        info.tipo = ANTIGOS[cod].tipo || null;
+        info.tipo = ANTIGOS[cod].tipo && tipos[ANTIGOS[cod].tipo] ? ANTIGOS[cod].tipo : null;
         info.codigo = info.tipo;
         if (ANTIGOS[cod].evento) info.eventos.push(ANTIGOS[cod].evento);
       }
@@ -123,6 +149,12 @@
   // "peças", "PEÇA", "pecas" → mesma chave, para somar junto no resumo
   function chaveUnidade(unidade) {
     return normalizar(unidade).replace(/(OES|AES)$/, 'AO').replace(/S$/, '');
+  }
+
+  // Troca (ou coloca) o código no início do título: "(NP) CERTIFICADOS" → "(DG) CERTIFICADOS"
+  function trocarCodigo(nome, cod) {
+    var resto = String(nome || '').replace(/^\s*[\(\[]\s*[A-Za-z]{2,3}\s*[\)\]]\s*/, '');
+    return '(' + cod + ') ' + resto;
   }
 
   function montarTitulo(d) {
@@ -155,7 +187,8 @@
   }
 
   var ACED = {
-    TIPOS: TIPOS, EVENTOS: EVENTOS, ANTIGOS: ANTIGOS, COR_SELO: COR_SELO,
+    TIPOS: TIPOS, TIPOS_PADRAO: TIPOS_PADRAO, CORES: CORES, listaTipos: listaTipos, mapaTipos: mapaTipos,
+    trocarCodigo: trocarCodigo, EVENTOS: EVENTOS, ANTIGOS: ANTIGOS, COR_SELO: COR_SELO,
     normalizar: normalizar, eventoPorId: eventoPorId, etiquetaEhDoEvento: etiquetaEhDoEvento,
     eventoDaEtiqueta: eventoDaEtiqueta, lerTitulo: lerTitulo, montarTitulo: montarTitulo,
     lerHoras: lerHoras, formatarHoras: formatarHoras, chaveUnidade: chaveUnidade

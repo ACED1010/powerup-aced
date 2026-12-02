@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <title>Resumo do mês</title>
   <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
-  <link rel="stylesheet" href="./estilo.css">
+  <link rel="stylesheet" href="./estilo.css?v=2">
   <script src="https://p.trellocdn.com/power-up.min.js"></script>
 </head>
 <body>
@@ -22,10 +22,10 @@
   <div id="resultado"></div>
 </div>
 
-<script src="./config.js"></script>
-<script src="./regras.js"></script>
-<script src="./api.js"></script>
-<script src="./iframe.js"></script>
+<script src="./config.js?v=2"></script>
+<script src="./regras.js?v=2"></script>
+<script src="./api.js?v=2"></script>
+<script src="./iframe.js?v=2"></script>
 <script>
 (function () {
   'use strict';
@@ -36,8 +36,17 @@
   function fmtN(n) { return String(Math.round(n * 100) / 100).replace('.', ','); }
   function plural(n, s, p) { return fmtN(n) + ' ' + (n === 1 ? s : p); }
 
+  var TIPOS = ACED.TIPOS, ORDEM = Object.keys(TIPOS);
+
   ui.exigirAutorizacao($('mensagens')).then(function (ok) {
     if (!ok) return;
+    return ACED.api.carregarTipos(t).then(function (lista) {
+      TIPOS = ACED.mapaTipos(lista);
+      ORDEM = lista.map(function (tp) { return tp.cod; });
+    });
+  }).then(function () {
+    return ACED.api.autorizado(t).then(function (ok) { if (!ok) throw null; });
+  }).then(function () {
     return ACED.api.idQuadro(t).then(function (idB) {
       return ACED.api.rest(t, 'GET', '/boards/' + idB + '/lists', { filter: 'all', fields: 'name,closed,pos' });
     }).then(function (listas) {
@@ -55,7 +64,7 @@
       $('arquivados').addEventListener('change', calcular);
       return calcular();
     });
-  }).catch(mostrarErro);
+  }).catch(function (e) { if (e) mostrarErro(e); });
 
   function mostrarErro(e) {
     $('mensagens').innerHTML = '<div class="aviso erro">Não consegui montar o resumo: ' + esc(e && e.message ? e.message : e) + '</div>';
@@ -82,11 +91,11 @@
 
   function resumir(cards) {
     var r = { total: cards.length, horas: 0, porTipo: {}, porEvento: {}, semEvento: 0, semTipo: [] };
-    Object.keys(ACED.TIPOS).forEach(function (cod) { r.porTipo[cod] = { n: 0, horas: 0, qtd: {} }; });
+    ORDEM.forEach(function (cod) { r.porTipo[cod] = { n: 0, horas: 0, qtd: {} }; });
     ACED.EVENTOS.forEach(function (ev) { r.porEvento[ev.id] = 0; });
 
     cards.forEach(function (c) {
-      var info = ACED.lerTitulo(c.name);
+      var info = ACED.lerTitulo(c.name, TIPOS);
       r.horas += c.horas;
       if (info.tipo) {
         var pt = r.porTipo[info.tipo];
@@ -108,7 +117,7 @@
       evs.forEach(function (id) { r.porEvento[id]++; });
     });
 
-    var em = r.porTipo.EM;
+    var em = r.porTipo.EM || { n: 0, qtd: {} };
     r.emailMontagens = em.n;
     r.emailAgendamentos = Object.keys(em.qtd).filter(function (k) { return k.indexOf('AGENDAMENTO') === 0; })
       .reduce(function (s, k) { return s + em.qtd[k].n; }, 0);
@@ -120,7 +129,7 @@
   }
 
   function desenhar(r, nomeLista) {
-    var linhasTipo = Object.keys(ACED.TIPOS).filter(function (c) { return r.porTipo[c].n; })
+    var linhasTipo = ORDEM.filter(function (c) { return r.porTipo[c].n; })
       .sort(function (a, b) { return r.porTipo[b].n - r.porTipo[a].n; });
     var linhasEvento = ACED.EVENTOS.filter(function (ev) { return r.porEvento[ev.id]; })
       .sort(function (a, b) { return r.porEvento[b.id] - r.porEvento[a.id]; });
@@ -134,8 +143,8 @@
 
     h += '<div class="blocos"><div><h2>Por tipo de trabalho</h2><table><thead><tr><th>Tipo</th><th class="num">Tarefas</th><th>Quantidade</th><th class="num">Horas</th></tr></thead><tbody>';
     linhasTipo.forEach(function (c) {
-      var tp = ACED.TIPOS[c], pt = r.porTipo[c];
-      h += '<tr><td><span class="bolinha" style="background:' + COR_CSS[tp.cor] + '"></span>' + esc(c + ' · ' + tp.nome) + '</td>' +
+      var tp = TIPOS[c], pt = r.porTipo[c];
+      h += '<tr><td><span class="bolinha" style="background:' + COR_CSS[tp.cor] + '"></span>' + esc(c + ' · ' + tp.nome) + (tp.arquivado ? ' <span class="mudo">(arquivado)</span>' : '') + '</td>' +
            '<td class="num">' + pt.n + '</td><td>' + esc(textoQtd(pt.qtd)) + '</td>' +
            '<td class="num">' + (pt.horas ? esc(ACED.formatarHoras(pt.horas)) : '') + '</td></tr>';
     });
@@ -183,7 +192,7 @@
       var q = textoQtd(pt.qtd);
       if (q) extra.push(q);
       if (pt.horas) extra.push(ACED.formatarHoras(pt.horas));
-      L.push('- ' + ACED.TIPOS[c].nome + ': ' + plural(pt.n, 'tarefa', 'tarefas') + (extra.length ? ' (' + extra.join(' · ') + ')' : ''));
+      L.push('- ' + TIPOS[c].nome + ': ' + plural(pt.n, 'tarefa', 'tarefas') + (extra.length ? ' (' + extra.join(' · ') + ')' : ''));
     });
     if (r.semTipo.length) L.push('- Sem tipo: ' + plural(r.semTipo.length, 'tarefa', 'tarefas'));
     if (r.emailMontagens) {

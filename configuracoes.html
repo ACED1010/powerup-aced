@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
-  <link rel="stylesheet" href="./estilo.css">
+  <link rel="stylesheet" href="./estilo.css?v=2">
   <script src="https://p.trellocdn.com/power-up.min.js"></script>
 </head>
 <body>
@@ -17,6 +17,9 @@
   <label>Automático</label>
   <label class="check"><input type="checkbox" id="auto"> Aplicar capa e etiqueta sozinho, lendo o código do título</label>
 
+  <label>Tipos de trabalho</label>
+  <button id="tipos" style="width:100%">Criar, editar ou arquivar tipos de trabalho</button>
+
   <label>Arrumar o quadro</label>
   <div class="linha">
     <button id="etiquetas">Preparar etiquetas de evento</button>
@@ -25,10 +28,10 @@
   <div class="mudo">"Preparar etiquetas" cria as que faltam e acerta as cores da legenda. "Aplicar" passa por todos os cards abertos do quadro.</div>
   <div id="mensagens"></div>
 </div>
-<script src="./config.js"></script>
-<script src="./regras.js"></script>
-<script src="./api.js"></script>
-<script src="./iframe.js"></script>
+<script src="./config.js?v=2"></script>
+<script src="./regras.js?v=2"></script>
+<script src="./api.js?v=2"></script>
+<script src="./iframe.js?v=2"></script>
 <script>
 (function () {
   'use strict';
@@ -52,6 +55,10 @@
     if (!ok) ui.exigirAutorizacao($('autorizacao'));
   });
 
+  $('tipos').addEventListener('click', function () {
+    t.modal({ title: 'Tipos de trabalho', url: './tipos.html?v=2', height: 600, fullscreen: false });
+  });
+
   $('etiquetas').addEventListener('click', function () {
     msg('', 'Preparando etiquetas…');
     ACED.api.prepararEtiquetas(t).then(function (r) {
@@ -66,7 +73,10 @@
     var botao = $('aplicar');
     botao.disabled = true;
     var cfg = { capa: document.querySelector('input[name=capa]:checked').value };
-    ACED.api.idQuadro(t).then(function (idB) {
+    ACED.api.carregarTipos(t).then(function (lista) {
+      cfg.tipos = lista;
+      return ACED.api.idQuadro(t);
+    }).then(function (idB) {
       return ACED.api.rest(t, 'GET', '/boards/' + idB + '/cards/open', { fields: 'name,cover,labels' });
     }).then(function (cards) {
       var feitos = 0, alterados = 0, falhas = 0;
