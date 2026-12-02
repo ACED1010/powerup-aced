@@ -6,6 +6,6 @@
  * Ela NÃO é senha: é pública e fica visível no código, isso é normal.
  */
 window.ACED_CONFIG = {
-  appKey: 'COLE_AQUI_A_CHAVE_DA_API',
+  appKey: '1d62204077ddb4d7d647faf84c391b5b',
   appName: 'Power-Up ACED'
 };
