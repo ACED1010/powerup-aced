@@ -14,9 +14,6 @@
       <label for="lista">Lista de concluídos</label>
       <select id="lista"></select>
     </div>
-    <div style="flex:0 0 auto">
-      <label class="check"><input type="checkbox" id="arquivados"> Contar também cards arquivados</label>
-    </div>
   </div>
   <div id="mensagens"></div>
   <div id="resultado"></div>
@@ -48,7 +45,7 @@
     return ACED.api.autorizado(t).then(function (ok) { if (!ok) throw null; });
   }).then(function () {
     return ACED.api.idQuadro(t).then(function (idB) {
-      return ACED.api.rest(t, 'GET', '/boards/' + idB + '/lists', { filter: 'all', fields: 'name,closed,pos' });
+      return ACED.api.rest(t, 'GET', '/boards/' + idB + '/lists', { filter: 'open', fields: 'name,closed,pos' });
     }).then(function (listas) {
       var concluidos = listas.filter(function (l) { return /^CONCLUID/.test(ACED.normalizar(l.name)); });
       var padrao = concluidos.find(function (l) { return !l.closed; }) || concluidos[0] || listas[listas.length - 1];
@@ -61,7 +58,6 @@
         $('lista').appendChild(o);
       });
       $('lista').addEventListener('change', calcular);
-      $('arquivados').addEventListener('change', calcular);
       return calcular();
     });
   }).catch(function (e) { if (e) mostrarErro(e); });
@@ -74,8 +70,7 @@
     var idLista = $('lista').value;
     var nomeLista = $('lista').selectedOptions[0].textContent.replace(' (arquivada)', '');
     $('resultado').innerHTML = '<p class="mudo">Contando…</p>';
-    var filtro = $('arquivados').checked ? 'all' : 'open';
-    return ACED.api.rest(t, 'GET', '/lists/' + idLista + '/cards/' + filtro, { fields: 'name,labels,closed', pluginData: 'true' })
+    return ACED.api.rest(t, 'GET', '/lists/' + idLista + '/cards/open', { fields: 'name,labels,closed', pluginData: 'true' })
       .then(function (cards) {
         // Horas: vêm junto com os cards; se não vierem, busca card a card
         return Promise.all(cards.map(function (c) {
