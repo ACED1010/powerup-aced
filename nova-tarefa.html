@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Nova tarefa</title>
+  <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
+  <link rel="stylesheet" href="./estilo.css">
+  <script src="https://p.trellocdn.com/power-up.min.js"></script>
+</head>
+<body>
+<div class="pagina" id="raiz">
+  <form id="form" autocomplete="off">
+    <label>Tipo de trabalho</label>
+    <div class="tipos" id="tipos"></div>
+
+    <label for="descricao">O que é a tarefa</label>
+    <input id="descricao" type="text" placeholder="Ex.: Certificados dos selecionados do concurso" required>
+
+    <div class="linha">
+      <div>
+        <label for="evento">Evento ou projeto (etiqueta)</label>
+        <select id="evento"><option value="">— nenhum —</option></select>
+      </div>
+      <div>
+        <label for="cliente">Cliente ou pessoa (opcional)</label>
+        <input id="cliente" type="text" placeholder="Ex.: Uniodonto">
+      </div>
+    </div>
+
+    <div class="linha">
+      <div class="estreito">
+        <label for="qtd">Quantidade</label>
+        <input id="qtd" type="number" min="1" step="1" placeholder="12">
+      </div>
+      <div>
+        <label for="unidade">Unidade</label>
+        <input id="unidade" type="text" list="unidades" placeholder="peças">
+        <datalist id="unidades">
+          <option value="peças"><option value="artes"><option value="vídeos"><option value="fotos">
+          <option value="agendamentos"><option value="stories"><option value="posts"><option value="certificados">
+        </datalist>
+      </div>
+      <div class="estreito">
+        <label for="horas">Horas (opcional)</label>
+        <input id="horas" type="text" inputmode="decimal" placeholder="1:30">
+      </div>
+    </div>
+
+    <div class="linha">
+      <div>
+        <label for="lista">Lista</label>
+        <select id="lista"></select>
+      </div>
+      <div>
+        <label for="prazo">Prazo (opcional)</label>
+        <input id="prazo" type="date">
+      </div>
+    </div>
+
+    <label class="check"><input type="checkbox" id="maiusculas" checked> Título em MAIÚSCULAS</label>
+
+    <label>Título que vai ficar no card</label>
+    <div class="previa" id="previa">—</div>
+
+    <div id="mensagens"></div>
+    <div class="acoes">
+      <button type="button" id="cancelar">Cancelar</button>
+      <button type="submit" class="mod-primary" id="criar">Criar tarefa</button>
+    </div>
+  </form>
+</div>
+
+<script src="./config.js"></script>
+<script src="./regras.js"></script>
+<script src="./api.js"></script>
+<script src="./iframe.js"></script>
+<script>
+(function () {
+  'use strict';
+  var ACED = window.ACED, t = window.t, ui = ACED.ui;
+  var $ = function (id) { return document.getElementById(id); };
+  var tipoEscolhido = null;
+
+  // Botões de tipo, com a cor da capa
+  Object.keys(ACED.TIPOS).forEach(function (cod) {
+    var tp = ACED.TIPOS[cod];
+    var d = document.createElement('div');
+    d.className = 'tipo c-' + tp.cor;
+    d.dataset.cod = cod;
+    d.title = tp.nome;
+    d.innerHTML = ui.esc(cod) + '<small>' + ui.esc(tp.curto) + '</small>';
+    d.addEventListener('click', function () {
+      tipoEscolhido = cod;
+      document.querySelectorAll('.tipo').forEach(function (x) { x.classList.toggle('sel', x === d); });
+      atualizarPrevia();
+    });
+    $('tipos').appendChild(d);
+  });
+
+  ACED.EVENTOS.forEach(function (ev) {
+    var o = document.createElement('option');
+    o.value = ev.id; o.textContent = ev.nome;
+    $('evento').appendChild(o);
+  });
+
+  Promise.resolve(t.lists('id', 'name')).then(function (listas) {
+    var padrao = listas.find(function (l) { return ACED.normalizar(l.name) === 'PARA A SEMANA'; }) || listas[0];
+    listas.forEach(function (l) {
+      var o = document.createElement('option');
+      o.value = l.id; o.textContent = l.name;
+      if (padrao && l.id === padrao.id) o.selected = true;
+      $('lista').appendChild(o);
+    });
+  });
+
+  function dados() {
+    return {
+      tipo: tipoEscolhido,
+      descricao: $('descricao').value,
+      cliente: $('cliente').value,
+      qtd: $('qtd').value ? parseInt($('qtd').value, 10) : null,
+      unidade: $('unidade').value,
+      maiusculas: $('maiusculas').checked
+    };
+  }
+
+  function atualizarPrevia() {
+    var d = dados();
+    $('previa').textContent = d.tipo && d.descricao.trim() ? ACED.montarTitulo(d) : 'Escolha o tipo e escreva a tarefa';
+  }
+  ['descricao', 'cliente', 'qtd', 'unidade', 'maiusculas'].forEach(function (id) {
+    $(id).addEventListener('input', atualizarPrevia);
+    $(id).addEventListener('change', atualizarPrevia);
+  });
+
+  $('cancelar').addEventListener('click', function () { t.closeModal(); });
+
+  function erro(msg) { $('mensagens').innerHTML = '<div class="aviso erro">' + ui.esc(msg) + '</div>'; }
+
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var d = dados();
+    if (!d.tipo) return erro('Escolha o tipo de trabalho.');
+    if (!d.descricao.trim()) return erro('Escreva o que é a tarefa.');
+    var horasTxt = $('horas').value.trim();
+    var horas = horasTxt ? ACED.lerHoras(horasTxt) : null;
+    if (horasTxt && horas == null) return erro('Não entendi as horas. Use 1,5 ou 1:30 ou 90min.');
+
+    $('criar').disabled = true;
+    $('criar').textContent = 'Criando…';
+    $('mensagens').innerHTML = '';
+
+    ACED.api.autorizado(t).then(function (ok) {
+      if (!ok) {
+        $('criar').disabled = false; $('criar').textContent = 'Criar tarefa';
+        return ui.exigirAutorizacao($('mensagens'));
+      }
+      var idEvento = $('evento').value;
+      var etiqueta = idEvento ? ACED.api.garantirEtiqueta(t, idEvento) : Promise.resolve(null);
+      return etiqueta.then(function (et) {
+        var params = { idList: $('lista').value, name: ACED.montarTitulo(d), pos: 'top' };
+        if (et) params.idLabels = et.id;
+        if ($('prazo').value) params.due = new Date($('prazo').value + 'T09:00:00').toISOString();
+        return ACED.api.rest(t, 'POST', '/cards', params);
+      }).then(function (card) {
+        // Capa e etiquetas citadas no título (mesma regra do automático)
+        return Promise.resolve(t.get('board', 'shared', 'capa')).catch(function () { return null; }).then(function (capa) {
+          return ACED.api.corrigirCard(t, card, { capa: capa === 'inteira' ? 'inteira' : 'faixa' });
+        }).then(function () {
+          if (horas != null) return t.set(card.id, 'shared', 'horas', horas);
+        }).then(function () { return card; });
+      }).then(function () {
+        t.alert({ message: 'Tarefa criada ✔', duration: 3, display: 'success' });
+        return t.closeModal();
+      });
+    }).catch(function (e2) {
+      $('criar').disabled = false; $('criar').textContent = 'Criar tarefa';
+      erro('Não consegui criar: ' + (e2 && e2.message ? e2.message : e2));
+    });
+  });
+
+  atualizarPrevia();
+  $('descricao').focus();
+})();
+</script>
+</body>
+</html>

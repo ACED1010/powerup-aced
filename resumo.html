@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Resumo do mês</title>
+  <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
+  <link rel="stylesheet" href="./estilo.css">
+  <script src="https://p.trellocdn.com/power-up.min.js"></script>
+</head>
+<body>
+<div class="pagina" id="raiz">
+  <div class="linha" style="align-items:flex-end">
+    <div>
+      <label for="lista">Lista de concluídos</label>
+      <select id="lista"></select>
+    </div>
+    <div style="flex:0 0 auto">
+      <label class="check"><input type="checkbox" id="arquivados"> Contar também cards arquivados</label>
+    </div>
+  </div>
+  <div id="mensagens"></div>
+  <div id="resultado"></div>
+</div>
+
+<script src="./config.js"></script>
+<script src="./regras.js"></script>
+<script src="./api.js"></script>
+<script src="./iframe.js"></script>
+<script>
+(function () {
+  'use strict';
+  var ACED = window.ACED, t = window.t, ui = ACED.ui, esc = ui.esc;
+  var $ = function (id) { return document.getElementById(id); };
+  var COR_CSS = { purple:'#9f8fef', red:'#f87168', orange:'#fea362', pink:'#e774bb', blue:'#579dff', sky:'#6cc3e0', lime:'#94c748', yellow:'#f5cd47', black:'#8590a2', green:'#4bce97' };
+
+  function fmtN(n) { return String(Math.round(n * 100) / 100).replace('.', ','); }
+  function plural(n, s, p) { return fmtN(n) + ' ' + (n === 1 ? s : p); }
+
+  ui.exigirAutorizacao($('mensagens')).then(function (ok) {
+    if (!ok) return;
+    return ACED.api.idQuadro(t).then(function (idB) {
+      return ACED.api.rest(t, 'GET', '/boards/' + idB + '/lists', { filter: 'all', fields: 'name,closed,pos' });
+    }).then(function (listas) {
+      var concluidos = listas.filter(function (l) { return /^CONCLUID/.test(ACED.normalizar(l.name)); });
+      var padrao = concluidos.find(function (l) { return !l.closed; }) || concluidos[0] || listas[listas.length - 1];
+      var ordenadas = concluidos.concat(listas.filter(function (l) { return concluidos.indexOf(l) === -1; }));
+      ordenadas.forEach(function (l) {
+        var o = document.createElement('option');
+        o.value = l.id;
+        o.textContent = l.name + (l.closed ? ' (arquivada)' : '');
+        if (padrao && l.id === padrao.id) o.selected = true;
+        $('lista').appendChild(o);
+      });
+      $('lista').addEventListener('change', calcular);
+      $('arquivados').addEventListener('change', calcular);
+      return calcular();
+    });
+  }).catch(mostrarErro);
+
+  function mostrarErro(e) {
+    $('mensagens').innerHTML = '<div class="aviso erro">Não consegui montar o resumo: ' + esc(e && e.message ? e.message : e) + '</div>';
+  }
+
+  function calcular() {
+    var idLista = $('lista').value;
+    var nomeLista = $('lista').selectedOptions[0].textContent.replace(' (arquivada)', '');
+    $('resultado').innerHTML = '<p class="mudo">Contando…</p>';
+    var filtro = $('arquivados').checked ? 'all' : 'open';
+    return ACED.api.rest(t, 'GET', '/lists/' + idLista + '/cards/' + filtro, { fields: 'name,labels,closed', pluginData: 'true' })
+      .then(function (cards) {
+        // Horas: vêm junto com os cards; se não vierem, busca card a card
+        return Promise.all(cards.map(function (c) {
+          var h = ACED.api.horasDosDadosDoPlugin(c.pluginData);
+          if (h != null || c.pluginData) return h;
+          return Promise.resolve(t.get(c.id, 'shared', 'horas')).catch(function () { return null; });
+        })).then(function (horas) {
+          cards.forEach(function (c, i) { c.horas = horas[i] ? Number(horas[i]) : 0; });
+          desenhar(resumir(cards), nomeLista);
+        });
+      }).catch(mostrarErro);
+  }
+
+  function resumir(cards) {
+    var r = { total: cards.length, horas: 0, porTipo: {}, porEvento: {}, semEvento: 0, semTipo: [] };
+    Object.keys(ACED.TIPOS).forEach(function (cod) { r.porTipo[cod] = { n: 0, horas: 0, qtd: {} }; });
+    ACED.EVENTOS.forEach(function (ev) { r.porEvento[ev.id] = 0; });
+
+    cards.forEach(function (c) {
+      var info = ACED.lerTitulo(c.name);
+      r.horas += c.horas;
+      if (info.tipo) {
+        var pt = r.porTipo[info.tipo];
+        pt.n++; pt.horas += c.horas;
+        if (info.qtd) {
+          var q = pt.qtd[info.qtd.chave] || (pt.qtd[info.qtd.chave] = { n: 0, unidade: info.qtd.unidade });
+          q.n += info.qtd.n;
+        }
+      } else {
+        r.semTipo.push(c.name);
+      }
+      // Evento: pela etiqueta do card ou pelo que está escrito no título
+      var evs = info.eventos.slice();
+      (c.labels || []).forEach(function (l) {
+        var ev = ACED.eventoDaEtiqueta(l.name);
+        if (ev && evs.indexOf(ev.id) === -1) evs.push(ev.id);
+      });
+      if (!evs.length) r.semEvento++;
+      evs.forEach(function (id) { r.porEvento[id]++; });
+    });
+
+    var em = r.porTipo.EM;
+    r.emailMontagens = em.n;
+    r.emailAgendamentos = Object.keys(em.qtd).filter(function (k) { return k.indexOf('AGENDAMENTO') === 0; })
+      .reduce(function (s, k) { return s + em.qtd[k].n; }, 0);
+    return r;
+  }
+
+  function textoQtd(qtd) {
+    return Object.keys(qtd).map(function (k) { return fmtN(qtd[k].n) + ' ' + qtd[k].unidade; }).join(', ');
+  }
+
+  function desenhar(r, nomeLista) {
+    var linhasTipo = Object.keys(ACED.TIPOS).filter(function (c) { return r.porTipo[c].n; })
+      .sort(function (a, b) { return r.porTipo[b].n - r.porTipo[a].n; });
+    var linhasEvento = ACED.EVENTOS.filter(function (ev) { return r.porEvento[ev.id]; })
+      .sort(function (a, b) { return r.porEvento[b.id] - r.porEvento[a.id]; });
+
+    var h = '';
+    h += '<div class="totais">';
+    h += '<div class="total"><b>' + r.total + '</b><span>tarefas concluídas</span></div>';
+    if (r.horas) h += '<div class="total"><b>' + esc(ACED.formatarHoras(r.horas)) + '</b><span>horas registradas</span></div>';
+    if (r.emailMontagens) h += '<div class="total"><b>' + r.emailMontagens + ' / ' + r.emailAgendamentos + '</b><span>e-mails: montagens / agendamentos</span></div>';
+    h += '</div>';
+
+    h += '<div class="blocos"><div><h2>Por tipo de trabalho</h2><table><thead><tr><th>Tipo</th><th class="num">Tarefas</th><th>Quantidade</th><th class="num">Horas</th></tr></thead><tbody>';
+    linhasTipo.forEach(function (c) {
+      var tp = ACED.TIPOS[c], pt = r.porTipo[c];
+      h += '<tr><td><span class="bolinha" style="background:' + COR_CSS[tp.cor] + '"></span>' + esc(c + ' · ' + tp.nome) + '</td>' +
+           '<td class="num">' + pt.n + '</td><td>' + esc(textoQtd(pt.qtd)) + '</td>' +
+           '<td class="num">' + (pt.horas ? esc(ACED.formatarHoras(pt.horas)) : '') + '</td></tr>';
+    });
+    if (r.semTipo.length) h += '<tr><td>Sem tipo</td><td class="num">' + r.semTipo.length + '</td><td></td><td></td></tr>';
+    h += '</tbody></table></div>';
+
+    h += '<div><h2>Por evento ou projeto</h2><table><thead><tr><th>Evento</th><th class="num">Tarefas</th></tr></thead><tbody>';
+    linhasEvento.forEach(function (ev) {
+      h += '<tr><td><span class="bolinha" style="background:' + COR_CSS[ev.cor] + '"></span>' + esc(ev.nome) + '</td><td class="num">' + r.porEvento[ev.id] + '</td></tr>';
+    });
+    if (r.semEvento) h += '<tr><td>Sem evento</td><td class="num">' + r.semEvento + '</td></tr>';
+    h += '</tbody></table><p class="mudo">Um card ligado a dois eventos conta nos dois.</p></div></div>';
+
+    if (r.semTipo.length) {
+      h += '<div class="aviso" style="margin-top:16px"><b>' + r.semTipo.length + ' card(s) sem tipo de trabalho</b> (sem código ou com código antigo de evento, como NP/CN/DT). Coloque o código certo no título para entrarem na contagem por tipo:<ul class="semcodigo">' +
+        r.semTipo.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></div>';
+    }
+
+    var texto = montarTexto(r, nomeLista, linhasTipo, linhasEvento);
+    h += '<h2 style="margin-top:18px">Texto para o relatório</h2>' +
+         '<textarea id="texto" readonly>' + esc(texto) + '</textarea>' +
+         '<div class="acoes"><span class="mudo" id="copiado"></span><button class="mod-primary" id="copiar">Copiar texto</button></div>';
+
+    $('resultado').innerHTML = h;
+    $('copiar').addEventListener('click', function () {
+      var ta = $('texto');
+      ta.focus(); ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      var fim = function (sucesso) { $('copiado').textContent = sucesso ? 'Copiado ✔' : 'Selecionei o texto: aperte Ctrl+C'; };
+      if (ok) return fim(true);
+      if (navigator.clipboard) navigator.clipboard.writeText(ta.value).then(function () { fim(true); }, function () { fim(false); });
+      else fim(false);
+    });
+  }
+
+  function montarTexto(r, nomeLista, linhasTipo, linhasEvento) {
+    var L = [];
+    L.push('RESUMO — ' + nomeLista);
+    L.push(plural(r.total, 'tarefa concluída', 'tarefas concluídas') + (r.horas ? ' · ' + ACED.formatarHoras(r.horas) + ' registradas' : ''));
+    L.push('');
+    L.push('POR TIPO DE TRABALHO');
+    linhasTipo.forEach(function (c) {
+      var pt = r.porTipo[c], extra = [];
+      var q = textoQtd(pt.qtd);
+      if (q) extra.push(q);
+      if (pt.horas) extra.push(ACED.formatarHoras(pt.horas));
+      L.push('- ' + ACED.TIPOS[c].nome + ': ' + plural(pt.n, 'tarefa', 'tarefas') + (extra.length ? ' (' + extra.join(' · ') + ')' : ''));
+    });
+    if (r.semTipo.length) L.push('- Sem tipo: ' + plural(r.semTipo.length, 'tarefa', 'tarefas'));
+    if (r.emailMontagens) {
+      L.push('');
+      L.push('E-MAIL MARKETING: ' + plural(r.emailMontagens, 'montagem', 'montagens') + (r.emailAgendamentos ? ' · ' + plural(r.emailAgendamentos, 'agendamento de disparo', 'agendamentos de disparo') : ''));
+    }
+    L.push('');
+    L.push('POR EVENTO OU PROJETO');
+    linhasEvento.forEach(function (ev) { L.push('- ' + ev.nome + ': ' + plural(r.porEvento[ev.id], 'tarefa', 'tarefas')); });
+    if (r.semEvento) L.push('- Sem evento: ' + plural(r.semEvento, 'tarefa', 'tarefas'));
+    return L.join('\n');
+  }
+})();
+</script>
+</body>
+</html>

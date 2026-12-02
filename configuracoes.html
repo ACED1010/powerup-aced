@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
+  <link rel="stylesheet" href="./estilo.css">
+  <script src="https://p.trellocdn.com/power-up.min.js"></script>
+</head>
+<body>
+<div class="pagina">
+  <div id="autorizacao"></div>
+
+  <label style="margin-top:0">Estilo da capa</label>
+  <label class="check"><input type="radio" name="capa" value="faixa"> Faixa colorida no topo (mostra etiqueta e selos)</label>
+  <label class="check"><input type="radio" name="capa" value="inteira"> Card inteiro pintado (só o título aparece)</label>
+
+  <label>Automático</label>
+  <label class="check"><input type="checkbox" id="auto"> Aplicar capa e etiqueta sozinho, lendo o código do título</label>
+
+  <label>Arrumar o quadro</label>
+  <div class="linha">
+    <button id="etiquetas">Preparar etiquetas de evento</button>
+    <button id="aplicar" class="mod-primary">Aplicar em todos os cards</button>
+  </div>
+  <div class="mudo">"Preparar etiquetas" cria as que faltam e acerta as cores da legenda. "Aplicar" passa por todos os cards abertos do quadro.</div>
+  <div id="mensagens"></div>
+</div>
+<script src="./config.js"></script>
+<script src="./regras.js"></script>
+<script src="./api.js"></script>
+<script src="./iframe.js"></script>
+<script>
+(function () {
+  'use strict';
+  var ACED = window.ACED, t = window.t, ui = ACED.ui;
+  var $ = function (id) { return document.getElementById(id); };
+  var msg = function (cls, texto) { $('mensagens').innerHTML = '<div class="aviso ' + cls + '">' + ui.esc(texto) + '</div>'; };
+
+  Promise.resolve(t.get('board', 'shared')).then(function (c) {
+    c = c || {};
+    var capa = c.capa === 'inteira' ? 'inteira' : 'faixa';
+    document.querySelector('input[name=capa][value=' + capa + ']').checked = true;
+    $('auto').checked = c.auto !== false;
+  });
+
+  document.querySelectorAll('input[name=capa]').forEach(function (r) {
+    r.addEventListener('change', function () { t.set('board', 'shared', 'capa', r.value); msg('ok', 'Salvo. Use "Aplicar em todos os cards" para trocar as capas que já existem.'); });
+  });
+  $('auto').addEventListener('change', function () { t.set('board', 'shared', 'auto', $('auto').checked); msg('ok', 'Salvo.'); });
+
+  ACED.api.autorizado(t).then(function (ok) {
+    if (!ok) ui.exigirAutorizacao($('autorizacao'));
+  });
+
+  $('etiquetas').addEventListener('click', function () {
+    msg('', 'Preparando etiquetas…');
+    ACED.api.prepararEtiquetas(t).then(function (r) {
+      var partes = [];
+      if (r.criadas.length) partes.push('Criadas: ' + r.criadas.join(', ') + '.');
+      if (r.recoloridas.length) partes.push('Cor acertada: ' + r.recoloridas.join(', ') + '.');
+      msg('ok', partes.length ? partes.join(' ') : 'As etiquetas de evento já estavam certas.');
+    }).catch(function (e) { msg('erro', 'Não deu certo: ' + e.message); });
+  });
+
+  $('aplicar').addEventListener('click', function () {
+    var botao = $('aplicar');
+    botao.disabled = true;
+    var cfg = { capa: document.querySelector('input[name=capa]:checked').value };
+    ACED.api.idQuadro(t).then(function (idB) {
+      return ACED.api.rest(t, 'GET', '/boards/' + idB + '/cards/open', { fields: 'name,cover,labels' });
+    }).then(function (cards) {
+      var feitos = 0, alterados = 0, falhas = 0;
+      return cards.reduce(function (p, card) {
+        return p.then(function () {
+          return ACED.api.corrigirCard(t, card, cfg).then(function (n) { if (n) alterados++; }, function () { falhas++; })
+            .then(function () { feitos++; msg('', 'Conferindo cards… ' + feitos + ' de ' + cards.length); });
+        });
+      }, Promise.resolve()).then(function () {
+        msg(falhas ? 'erro' : 'ok', 'Pronto: ' + cards.length + ' cards conferidos, ' + alterados + ' ajustados' + (falhas ? ', ' + falhas + ' com erro.' : '.'));
+      });
+    }).catch(function (e) { msg('erro', 'Não deu certo: ' + e.message); })
+      .then(function () { botao.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>

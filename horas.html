@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
+  <link rel="stylesheet" href="./estilo.css">
+  <script src="https://p.trellocdn.com/power-up.min.js"></script>
+</head>
+<body>
+<div class="pagina">
+  <form id="form">
+    <label for="horas" style="margin-top:0">Quanto tempo levou esta tarefa?</label>
+    <input id="horas" type="text" inputmode="decimal" placeholder="Ex.: 1:30, 1,5 ou 90min">
+    <div class="mudo" id="leitura">&nbsp;</div>
+    <div class="acoes">
+      <button type="button" id="limpar">Apagar</button>
+      <button type="submit" class="mod-primary">Salvar</button>
+    </div>
+  </form>
+</div>
+<script src="./config.js"></script>
+<script src="./regras.js"></script>
+<script src="./api.js"></script>
+<script src="./iframe.js"></script>
+<script>
+(function () {
+  'use strict';
+  var ACED = window.ACED, t = window.t;
+  var campo = document.getElementById('horas'), leitura = document.getElementById('leitura');
+  function mostrar() {
+    var h = ACED.lerHoras(campo.value);
+    leitura.textContent = campo.value.trim() ? (h == null ? 'Não entendi esse formato' : '= ' + ACED.formatarHoras(h)) : ' ';
+  }
+  Promise.resolve(t.get('card', 'shared', 'horas')).then(function (h) {
+    if (h) campo.value = String(h).replace('.', ',');
+    mostrar(); campo.focus(); campo.select();
+  });
+  campo.addEventListener('input', mostrar);
+  document.getElementById('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var h = ACED.lerHoras(campo.value);
+    if (campo.value.trim() && h == null) return;
+    var p = h ? t.set('card', 'shared', 'horas', h) : t.remove('card', 'shared', 'horas');
+    Promise.resolve(p).then(function () { t.closePopup(); });
+  });
+  document.getElementById('limpar').addEventListener('click', function () {
+    Promise.resolve(t.remove('card', 'shared', 'horas')).then(function () { t.closePopup(); });
+  });
+})();
+</script>
+</body>
+</html>

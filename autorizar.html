@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
+  <link rel="stylesheet" href="./estilo.css">
+  <script src="https://p.trellocdn.com/power-up.min.js"></script>
+</head>
+<body>
+<div class="pagina" id="raiz"></div>
+<script src="./config.js"></script>
+<script src="./regras.js"></script>
+<script src="./api.js"></script>
+<script src="./iframe.js"></script>
+<script>
+  window.ACED.ui.exigirAutorizacao(document.getElementById('raiz')).then(function (ok) {
+    if (ok) document.getElementById('raiz').innerHTML = '<div class="aviso ok">Tudo certo: o Power-Up já está autorizado.</div>';
+  });
+</script>
+</body>
+</html>
